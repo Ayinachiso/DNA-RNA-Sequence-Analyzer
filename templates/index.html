@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>DNA & RNA Sequence Analyzer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="bg-shape shape-a"></div>
+    <div class="bg-shape shape-b"></div>
+    <main class="page-shell">
+        <header class="hero">
+            <p class="kicker">CSC 442 PROJECT 2</p>
+            <h1>DNA & RNA Sequence Analyzer</h1>
+            <p class="hero-copy">
+                Upload or paste a nucleotide sequence, then trace each molecular biology stage in plain English:
+                detection, transcription, translation, amino-acid formation, protein characterization, and live
+                database matching.
+            </p>
+        </header>
+
+        <section class="panel form-panel">
+            <h2>Analyze a Sequence</h2>
+
+            {% with messages = get_flashed_messages() %}
+                {% if messages %}
+                    <div class="flash-stack">
+                        {% for message in messages %}
+                            <div class="flash-item">{{ message }}</div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+
+            <form id="analysis-form" method="post" enctype="multipart/form-data">
+                <div class="field">
+                    <label for="sequence">Nucleotide sequence</label>
+                    <textarea
+                        id="sequence"
+                        name="sequence"
+                        rows="7"
+                        placeholder="Example DNA: ATGGCTTACGACTAA&#10;Example RNA: AUGGCUUACGACUAA"
+                    >{{ sequence_input }}</textarea>
+                    <p class="hint">Supports raw nucleotide text and FASTA-formatted entries.</p>
+                </div>
+
+                <div class="drop-wrapper" id="drop-zone" role="button" tabindex="0" aria-label="Upload sequence file">
+                    <input type="file" id="sequence_file" name="sequence_file" accept=".txt,.fasta,.fa,.fna" hidden>
+                    <p class="drop-title">Drop a sequence file here</p>
+                    <p class="drop-subtitle">Accepted: .txt, .fasta, .fa, .fna</p>
+                    <button class="ghost-btn" id="file-trigger" type="button">Choose File</button>
+                    <p class="file-name" id="file-name">No file selected</p>
+                </div>
+
+                <div class="two-col">
+                    <div class="field" id="dna-options">
+                        <p class="field-label">DNA strand type</p>
+                        <label class="radio-line">
+                            <input type="radio" name="dna_strand" value="non-template" {% if dna_strand != 'template' %}checked{% endif %}>
+                            Non-template (coding strand)
+                        </label>
+                        <label class="radio-line">
+                            <input type="radio" name="dna_strand" value="template" {% if dna_strand == 'template' %}checked{% endif %}>
+                            Template (antisense strand)
+                        </label>
+                    </div>
+
+                    <div class="field">
+                        <label for="database_source">External database source</label>
+                        <select id="database_source" name="database_source">
+                            <option value="uniprot" {% if database_source != 'blast' %}selected{% endif %}>UniProt search</option>
+                            <option value="blast" {% if database_source == 'blast' %}selected{% endif %}>BLAST via EBI</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-footer">
+                    <button class="primary-btn" type="submit">Run Full Analysis</button>
+                    <p class="live-badge">
+                        Live type check:
+                        <strong id="detected-type">Waiting for input</strong>
+                    </p>
+                </div>
+            </form>
+        </section>
+
+        {% if result %}
+            <section class="panel result-panel">
+                <h2>Analysis Output</h2>
+
+                {% if result.meta %}
+                    <div class="meta-grid">
+                        <div class="meta-item">
+                            <span class="meta-label">Input source</span>
+                            <strong>{{ result.meta.input_source }}</strong>
+                        </div>
+                        <div class="meta-item">
+                            <span class="meta-label">DNA strand option</span>
+                            <strong>{{ result.meta.dna_strand }}</strong>
+                        </div>
+                        <div class="meta-item">
+                            <span class="meta-label">Database mode</span>
+                            <strong>{{ result.meta.database_source }}</strong>
+                        </div>
+                    </div>
+                {% endif %}
+
+                <article class="stage-card">
+                    <h3>1. Sequence Detection</h3>
+                    <p>{{ result.detection.explanation }}</p>
+                    <div class="kv-line">
+                        <span>Detected type</span>
+                        <strong>{{ result.detection.sequence_type }}</strong>
+                    </div>
+                    {% if result.detection.invalid_characters %}
+                        <div class="kv-line">
+                            <span>Invalid characters</span>
+                            <strong>{{ result.detection.invalid_characters | join(', ') }}</strong>
+                        </div>
+                    {% endif %}
+                </article>
+
+                <article class="stage-card">
+                    <h3>2. Transcription</h3>
+                    <p>{{ result.transcription.explanation }}</p>
+                    <div class="sequence-block">
+                        <span>Input sequence</span>
+                        <code>{{ result.transcription.input_sequence or 'N/A' }}</code>
+                    </div>
+                    <div class="sequence-block">
+                        <span>mRNA sequence</span>
+                        <code>{{ result.transcription.mrna_sequence or 'N/A' }}</code>
+                    </div>
+                </article>
+
+                <article class="stage-card">
+                    <h3>3. Translation</h3>
+                    <p>{{ result.translation.explanation }}</p>
+                    {% if result.translation.codon_map %}
+                        <div class="table-scroll">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Codon #</th>
+                                        <th>Codon</th>
+                                        <th>Amino Acid</th>
+                                        <th>Role</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in result.translation.codon_map %}
+                                        <tr>
+                                            <td>{{ row.position }}</td>
+                                            <td>{{ row.codon }}</td>
+                                            <td>{{ row.amino_acid }}</td>
+                                            <td>{{ row.role }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    {% else %}
+                        <p class="empty-note">No codons available for translation.</p>
+                    {% endif %}
+                </article>
+
+                <article class="stage-card">
+                    <h3>4. Amino Acid Formation</h3>
+                    <p>{{ result.amino_acids.explanation }}</p>
+                    {% if result.amino_acids.chain %}
+                        <div class="chip-wrap">
+                            {% for amino_acid in result.amino_acids.chain %}
+                                <span class="chip">{{ amino_acid.position }}. {{ amino_acid.full_name }} ({{ amino_acid.three_letter }})</span>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="empty-note">No amino-acid residues were formed.</p>
+                    {% endif %}
+                </article>
+
+                <article class="stage-card">
+                    <h3>5. Protein Characterization</h3>
+                    <p>{{ result.protein.description }}</p>
+                    <div class="kv-line">
+                        <span>Protein length</span>
+                        <strong>{{ result.protein.length }} residue(s)</strong>
+                    </div>
+                    <div class="kv-line">
+                        <span>Estimated molecular weight</span>
+                        <strong>{{ result.protein.estimated_molecular_weight }} Da</strong>
+                    </div>
+                    <div class="sequence-block">
+                        <span>One-letter sequence</span>
+                        <code>{{ result.protein.one_letter_sequence or 'N/A' }}</code>
+                    </div>
+                    <div class="sequence-block">
+                        <span>Three-letter sequence</span>
+                        <code>{{ result.protein.three_letter_sequence or 'N/A' }}</code>
+                    </div>
+                    {% if result.protein.group_distribution %}
+                        <div class="group-grid">
+                            {% for group_name, count in result.protein.group_distribution.items() %}
+                                <div class="group-item">
+                                    <span>{{ group_name }}</span>
+                                    <strong>{{ count }}</strong>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                </article>
+
+                {% if result.database %}
+                    <article class="stage-card">
+                        <h3>6. External Database Lookup</h3>
+                        <p>{{ result.database.explanation }}</p>
+                        <div class="kv-line">
+                            <span>Source</span>
+                            <strong>{{ result.database.source }}</strong>
+                        </div>
+                        <div class="kv-line">
+                            <span>Status</span>
+                            <strong>{{ result.database.status }}</strong>
+                        </div>
+                        <p class="lookup-message">{{ result.database.message }}</p>
+
+                        {% if result.database.matches %}
+                            <div class="match-list">
+                                {% for match in result.database.matches %}
+                                    <article class="match-card">
+                                        <h4>{{ match.protein_name }}</h4>
+                                        <p><strong>Accession:</strong> <a href="{{ match.url }}" target="_blank" rel="noopener">{{ match.accession }}</a></p>
+                                        <p><strong>Organism:</strong> {{ match.organism }}</p>
+                                        <p><strong>Function:</strong> {{ match.function }}</p>
+                                    </article>
+                                {% endfor %}
+                            </div>
+                        {% endif %}
+                    </article>
+                {% endif %}
+            </section>
+        {% endif %}
+    </main>
+
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
